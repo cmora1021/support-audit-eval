@@ -29,6 +29,16 @@ def test_no_hardcoded_model_or_api_key(path):
     assert not re.search(r"sk-ant-[A-Za-z0-9_-]{8,}", text), "hardcoded API key"
 
 
+@pytest.mark.parametrize("name", ["ci.yml", "eval.yml"])
+def test_actions_are_pinned_to_a_commit_sha(name):
+    # A tag such as @v6 can be moved to new code; a full commit SHA cannot.
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    references = re.findall(r"uses:\s*(\S+)", text)
+    assert references
+    for reference in references:
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", reference), reference
+
+
 def test_ci_workflow_lints_and_tests_pull_requests_without_secrets():
     text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     assert "pull_request:" in text
