@@ -11,6 +11,8 @@ USER_TEMPLATE = (
 )
 
 _VERSION_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+# The "<" that opens a <policy> or <transcript> tag, opening or closing, any case/spacing.
+_DELIMITER_PATTERN = re.compile(r"<(?=\s*/?\s*(?:policy|transcript)\b)", re.IGNORECASE)
 
 
 class PromptError(Exception):
@@ -38,9 +40,22 @@ def load_system_prompt(version: str, prompts_dir: str | Path) -> str:
     return text
 
 
+def neutralize_delimiters(text: str) -> str:
+    """Defang anything in `text` that looks like one of the prompt's own block tags.
+
+    A transcript containing a literal `</transcript>` could otherwise close the data
+    block early and have the rest of its text read as instructions. The opening `<` of
+    such a tag becomes `&lt;`; all other text is returned unchanged.
+    """
+    return _DELIMITER_PATTERN.sub("&lt;", text)
+
+
 def render_user_message(policy: str, transcript: str) -> str:
     """The transcript and policy go in tagged blocks so the judge can treat them as data."""
-    return USER_TEMPLATE.format(policy=policy, transcript=transcript)
+    return USER_TEMPLATE.format(
+        policy=neutralize_delimiters(policy),
+        transcript=neutralize_delimiters(transcript),
+    )
 
 
 def sha256_text(text: str) -> str:
