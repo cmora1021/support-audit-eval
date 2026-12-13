@@ -260,7 +260,9 @@ def render_comparison(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compare two eval runs.")
+    parser = argparse.ArgumentParser(
+        prog="python -m evals.compare", description="Compare two eval runs."
+    )
     parser.add_argument("baseline", help="prompt version or results file, e.g. v1")
     parser.add_argument("candidate", help="prompt version or results file, e.g. v2")
     parser.add_argument("--config", default="eval.toml", help="path to eval.toml")

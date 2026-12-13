@@ -348,7 +348,9 @@ def console_summary(result: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None, judge: JudgeFn | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the support-audit judge eval.")
+    parser = argparse.ArgumentParser(
+        prog="python -m evals.run", description="Run the support-audit judge eval."
+    )
     parser.add_argument("--prompt", required=True, help="prompt version, e.g. v1 or v2")
     parser.add_argument(
         "--allow-unreviewed",

@@ -129,7 +129,9 @@ def _show(case: Case) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate and inspect the eval cases.")
+    parser = argparse.ArgumentParser(
+        prog="python -m evals.dataset", description="Validate and inspect the eval cases."
+    )
     parser.add_argument("--config", default="eval.toml", help="path to eval.toml")
     parser.add_argument("--show", metavar="CASE_ID", help="print one case in readable form")
     args = parser.parse_args(argv)
