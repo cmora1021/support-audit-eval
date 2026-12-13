@@ -1,0 +1,48 @@
+# Configuration for the support-audit eval.
+# The model under test is NOT set here: it comes from the EVAL_MODEL env var.
+
+[thresholds]
+# The run exits non-zero if either value falls below its minimum.
+# Draft values: tune them once the labels are reviewed and a baseline exists.
+min_weighted_kappa = 0.60      # overall weighted Cohen's kappa, judge vs human
+min_evidence_pass_rate = 0.95  # share of judged cases whose evidence quotes all pass
+
+[metrics]
+kappa_weights = "quadratic"    # "quadratic" or "linear"
+
+[runner]
+concurrency = 4        # maximum judge calls in flight
+max_retries = 4        # SDK retries with exponential backoff (429, 5xx, timeouts)
+timeout_seconds = 120  # per request
+max_tokens = 16000     # leaves room for thinking on models where it is always on
+# effort = "medium"    # optional output_config.effort; leave unset for the model default
+
+[paths]
+# Relative to this file.
+cases = "data/cases.jsonl"
+prompts_dir = "prompts"
+results_dir = "results"
+cache_dir = ".cache"
+
+# USD per million tokens, used only to estimate cost from the API's token usage.
+# Snapshot of list prices: check current pricing before relying on the totals.
+# A model missing from this table gets a null cost and a warning.
+# cache_read / cache_write are optional (default 0.1x and 1.25x the input price).
+[pricing."claude-fable-5-2"]
+input = 8.00
+output = 40.00
+cache_read = 0.20
+
+[pricing."claude-opus-5-5"]
+input = 4.00
+output = 20.00
+cache_read = 0.20
+
+[pricing."claude-sonnet-5-5"]
+input = 2.00
+output = 10.00
+cache_read = 0.10
+
+[pricing."claude-haiku-5-5"]
+input = 0.10
+output = 0.50

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Judge response cache (keyed by model, prompt hash, case id)
+.cache/
+
+# Run outputs. Force-add a run (git add -f) if you want to keep it as a baseline.
+results/*
+!results/.gitkeep

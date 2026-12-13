@@ -1,0 +1,30 @@
+[project]
+name = "support-audit-eval"
+version = "0.1.0"
+description = "Eval harness for an LLM judge that audits customer-support chat transcripts against a QA rubric."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.20.0",
+    "pydantic>=2.14.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
