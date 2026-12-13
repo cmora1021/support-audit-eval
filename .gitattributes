@@ -1,0 +1,3 @@
+# Keep LF everywhere. Prompt and dataset hashes are computed from file bytes, so a
+# CRLF checkout on Windows would otherwise change the cache key and break comparisons.
+* text=auto eol=lf
