@@ -34,6 +34,7 @@ from evals.dataset import (
 )
 from evals.graders.agreement import grade_agreement
 from evals.graders.deterministic import PASSING_STATUSES, grade_output
+from evals.report import render_report
 from judge.client import AnthropicJudge, JudgeResponse, build_request, request_hash
 from judge.prompt import PromptError, load_system_prompt, neutralize_delimiters, sha256_text
 from judge.schema import CRITERIA
@@ -302,11 +303,16 @@ async def run_eval(
     }
 
 
-def write_results(result: dict[str, Any], results_dir: Path, stem: str) -> Path:
+def write_results(result: dict[str, Any], results_dir: Path, stem: str) -> tuple[Path, Path]:
+    """Write <stem>.json (per-case detail) and <stem>.md (the report)."""
     results_dir.mkdir(parents=True, exist_ok=True)
-    path = results_dir / f"{stem}.json"
-    path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    json_path = results_dir / f"{stem}.json"
+    json_path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    report_path = results_dir / f"{stem}.md"
+    report_path.write_text(render_report(result), encoding="utf-8", newline="\n")
+    return json_path, report_path
 
 
 def _format(value: float | None) -> str:
@@ -411,9 +417,10 @@ def main(argv: list[str] | None = None, judge: JudgeFn | None = None) -> int:
     )
 
     stem = f"{started:%Y%m%dT%H%M%SZ}_{args.prompt}"
-    results_path = write_results(result, config.paths.results_dir, stem)
+    results_path, report_path = write_results(result, config.paths.results_dir, stem)
     print(console_summary(result))
     print(f"results: {results_path}")
+    print(f"report:  {report_path}")
     return result["summary"]["exit_code"]
 
 
