@@ -1,0 +1,73 @@
+name: Full eval
+
+# Calls the Anthropic API and costs money, so it only runs when started by hand.
+# Needs a repository secret named ANTHROPIC_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: Prompt version to evaluate
+        type: choice
+        options: [v1, v2]
+        default: v2
+      model:
+        description: Model id for the judge (becomes EVAL_MODEL)
+        type: string
+        required: true
+      allow_unreviewed:
+        description: Run even if some labels are still unreviewed drafts
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # Inputs reach the shell through environment variables, never by being pasted
+      # into the script text.
+      - name: Run eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          PROMPT: ${{ inputs.prompt }}
+          ALLOW_UNREVIEWED: ${{ inputs.allow_unreviewed }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Repository secret ANTHROPIC_API_KEY is not set."
+            exit 2
+          fi
+          args=(--prompt "$PROMPT")
+          if [ "$ALLOW_UNREVIEWED" = "true" ]; then
+            args+=(--allow-unreviewed)
+          fi
+          uv run python -m evals.run "${args[@]}"
+
+      - name: Add report to the job summary
+        if: always()
+        run: |
+          shopt -s nullglob
+          for report in results/*.md; do
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ inputs.prompt }}-${{ github.run_id }}
+          path: results/
+          if-no-files-found: ignore
