@@ -10,3 +10,6 @@ __pycache__/
 # Run outputs. Force-add a run (git add -f) if you want to keep it as a baseline.
 results/*
 !results/.gitkeep
+
+# Private inputs (records, criteria, prompts) and everything derived from them. Never commit.
+private/

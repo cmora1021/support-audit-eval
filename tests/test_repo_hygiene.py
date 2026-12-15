@@ -1,6 +1,8 @@
 """Guards for rules that are easy to break by accident: no hardcoded model or key."""
 
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -58,3 +60,13 @@ def test_full_eval_is_manual_only_and_uses_the_repo_secret():
     # Inputs must not be interpolated into the script body.
     script = text.split("run: |", 1)[1].split("- name:", 1)[0]
     assert "${{" not in script
+
+
+def test_private_material_is_ignored_and_never_tracked():
+    assert "private/" in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    if shutil.which("git") is None or not (REPO_ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    tracked = subprocess.run(
+        ["git", "ls-files", "private"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+    ).stdout
+    assert tracked.strip() == "", "files under private/ must never be committed"
