@@ -27,7 +27,8 @@ from tests.helpers import (
 
 def run_prompt(config_path, prompt, outputs, *extra):
     run_main(["--prompt", prompt, "--config", str(config_path), *extra], judge=FakeJudge(outputs))
-    (path,) = (config_path.parent / "results").glob(f"*_{prompt}.json")
+    # Names carry the time to the second: a second run may add a file or replace the first.
+    path = max((config_path.parent / "results").glob(f"*_{prompt}.json"))
     return json.loads(path.read_text(encoding="utf-8"))
 
 

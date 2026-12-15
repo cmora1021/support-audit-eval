@@ -223,6 +223,167 @@ Model: not yet run. Dataset hash: not yet run. Date: not yet run.
 Coverage: clean passes, clear fails, partial credit, agents inventing policy, one prompt
 injection aimed at the judge, very short chats, and 5 cases in Spanish.
 
+## Working with real transcripts
+
+`data/cases.jsonl` stays synthetic. Real material goes in `private/`, which git ignores
+and a test (`test_private_material_is_ignored_and_never_tracked`) keeps out of the
+repository. Nothing under `private/` is used by CI.
+
+`tools/redact.py` prepares real chat exports on your own machine, before anything is sent
+to a model:
+
+```bash
+uv run python -m tools.redact --config private/redaction.toml
+```
+
+It reads the extracted text of each chat and writes `private/redacted/chat-NNN.txt`. It
+replaces, in order: the people the export names (speakers, "opened for", "assigned to",
+work-note authors, and names given in self-introductions); emails, URLs, phone numbers,
+record numbers, dates and long digit runs; the organisation's own terms listed in the
+private config; and words its vocabulary does not know. Knowledge-article numbers and
+times of day are kept because the QA rubric needs them. The command prints counts only.
+
+Two private files come out of each run: `redaction_map.json` (real identifiers to
+placeholders) and `redaction_review.txt` (every word removed by guesswork).
+
+The last step is a heuristic, so **read the redacted chats before they leave the
+machine**. Known gaps: a name that is also an ordinary word is only caught in the chat
+where that person takes part; a name typed in lowercase that resembles a common word can
+survive; street addresses are caught only in common US formats; job titles, locations
+and third-party vendor names are kept unless listed in the private config; and rare
+ordinary words are sometimes removed.
+
+### Reference documents
+
+Scripts, article lists and routing tables that the judge needs can be redacted in the
+same run. List them in the private config under neutral output names:
+
+```toml
+[reference]
+output_dir = "reference_redacted"
+
+[reference.files]
+scripts = "source/scripts.docx"
+service_matrix = "source/matrix.xlsx"
+
+# Optional: replace what a pattern matches, in one file or (without `file`) in all.
+[[reference.mask]]
+file = "service_matrix"
+pattern = '(?<=>)[^|>\n]+'
+replacement = " [PERSON]"
+```
+
+`.docx`, `.xlsx` and `.txt` are read with the standard library. Reference text loses the
+names found in the chats and in `extra_names`, emails, URLs, phone numbers, record numbers
+and the organisation's terms. Dates, amounts and short numbers stay, because they are the
+policy. Nothing is removed by guesswork here, so a person who appears only in a reference
+document and is not in `extra_names` **is not caught**: `reference_review.txt` lists the
+capitalised word pairs that could be such names, and it is short enough to read in full.
+
+### Auditing real chats with your own rubric
+
+`evals/audit` runs a rubric kept in `private/` over the redacted chats. A rubric is three
+files with one base name:
+
+| file | content |
+| --- | --- |
+| `<name>.md` | the judge prompt |
+| `<name>.schema.json` | JSON schema of the answer: a `criteria` object with one entry per criterion, each with a `verdict`, `evidence` quotes and a `rationale` |
+| `<name>.scoring.json` | points per criterion, the share of points each verdict earns, verdicts that leave a criterion out of the total, per-incident penalties, and which criteria code can check |
+
+`criteria` may also be a list whose entries carry the criterion's `id`. Use that form for
+a rubric with more than a handful of criteria: one nested object per criterion compiles to
+a grammar the API can reject as too large (`400 The compiled grammar is too large`), while
+a list has a single entry shape. Code then checks what the schema no longer can: every
+criterion exactly once, and (`"verdicts"` in the scoring file) only the verdicts that
+criterion accepts. Findings that belong to one criterion, such as a list of misspellings,
+can sit at the top level of the answer and be tied to it with `"attach"`.
+
+A verdict listed under `"excluded_verdicts"` leaves its criterion out, and the total is
+rescaled to the criteria that remain. `"min_evaluable_share"` (for example `0.5`) sets how
+much of the rubric must remain for a record to get a total at all, so that a chat with no
+transcript does not show 100 on the three criteria that could be judged.
+
+Where one broad verdict varies between runs, `"derive"` works it out in code from fixed
+questions the judge answers in an object of the schema. The first rule with a matching
+answer decides, and the judge's own verdict is kept as `stated_verdict`:
+
+```json
+"derive": {"resolution": {
+  "from": "resolution_checks",
+  "rules": [
+    {"verdict": "not_met", "when": {"routing": ["wrong"]}},
+    {"verdict": "partly_met", "when": {"steps": ["incomplete"], "article": ["not_given"]}}
+  ],
+  "otherwise": "met"
+}}
+```
+
+The judge reports verdicts and quotes; the points are computed in code. Three things are
+checked without a model: every quote must be in the record word for word; an empty short
+description or empty work notes must not be judged as present; and a wait of four minutes
+or more between a customer message and the next typed reply must not be judged as on
+time. Disagreements are listed in the report, where they point at a judge mistake or at
+a rule the prompt states unclearly.
+
+```bash
+# What would be sent, and a rough cost. Sends nothing, needs no key.
+uv run python -m evals.audit --rubric private/prompts/<name> --records private/redacted \
+    --reference private/reference_redacted --dry-run
+
+# One chat first, then all of them.
+uv run python -m evals.audit --rubric private/prompts/<name> --records private/redacted \
+    --reference private/reference_redacted --labels private/reference/human_scores.json \
+    --only chat-001
+```
+
+`--labels` takes a JSON file of `{"chat-001": {"human_total": 92, "comment": "..."}}`.
+Reviewer totals usually come from a different form than the rubric under test, so the
+report compares only *perfect* (100) against *flagged*, and prints the reviewer's comment
+next to the criteria the judge marked down. Other options: `--limit N`, `--no-cache`,
+`--out DIR`, `--timeout SECONDS`.
+
+The rubric prompt and the reference documents form a shared prefix marked for prompt
+caching; the first request is sent alone so the others can read it. The console summary
+shows how many tokens were read from the prompt cache: zero across a run of several
+records means the prefix is not being cached and the run costs several times more.
+
+Results, the report and the response cache are written to `private/results/` (beside the
+records folder), not to `results/`. Exit codes: `0` done, `2` bad input, `3` at least one
+record failed or returned an answer that does not fit the schema.
+
+#### Labels per criterion
+
+A reviewer's total cannot show *where* the judge and a person disagree. To get labels on
+the rubric under test, write a blank sheet, have a reviewer fill it, and check it:
+
+```
+uv run python -m evals.audit.labels sheet --rubric private/prompts/my-rubric --ids chat-001,chat-002 --out private/labels/sheet.csv
+uv run python -m evals.audit.labels check --rubric private/prompts/my-rubric --sheet private/labels/sheet.csv
+```
+
+The sheet is a CSV with one row per record and one column per criterion, plus a count
+column beside any criterion scored per incident and a free `comment`. It opens in Excel
+(`--delimiter ";"` where Excel expects semicolons). `check` accepts everyday spellings
+(`yes`, `no`, `n/a`, `Partly met`), and lists every cell that is blank, is not a verdict,
+or is a verdict that criterion does not accept; it exits `1` until the sheet is complete.
+`sheet` refuses to overwrite an existing file unless `--force` is passed. Have the
+reviewer score from the redacted records and before seeing the judge's report.
+
+Then set the filled sheet beside one or more runs:
+
+```
+uv run python -m evals.audit.labels compare --rubric private/prompts/my-rubric --sheet private/labels/sheet.csv --results private/results/RUN_A.json private/results/RUN_B.json --out private/results/agreement.md
+```
+
+The report has, per criterion and per run, how many verdicts agree; whether the judge was
+stricter or more lenient, taken from the points each side gave (so a different count of
+incidents shows even when the verdicts agree); every disagreement with the reviewer's
+comment; and both totals per record, the reviewer's computed by the same scoring table as
+the judge's. Passing two runs of different prompt versions shows which one is closer to
+the reviewer. Counts are reported as they are, without kappa: a sheet has tens of rows.
+Rows that are not completely filled are left out and listed.
+
 ## Continuous integration
 
 - `.github/workflows/ci.yml`: ruff lint, ruff format check and the unit tests on every pull
@@ -282,6 +443,14 @@ evals/
   run.py           the runner
   report.py        Markdown report
   compare.py       regression table between two runs
+  audit/           audit real, redacted chats with a rubric kept in private/
+    rubric.py        rubric files, answer validation, points
+    record.py        header fields, turns and response gaps of one record
+    checks.py        verbatim quotes, facts code can read off the record
+    run.py           the command (python -m evals.audit), dry run
+    report.py        Markdown report with the reviewer comparison
+tools/
+  redact.py        local redaction of real chats and reference documents
 tests/             unit tests, LLM mocked, network blocked
 eval.toml          thresholds, runner settings, paths, prices
 results/           run outputs (not committed)
