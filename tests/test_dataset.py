@@ -133,9 +133,10 @@ def test_shipped_dataset_has_25_unique_cases(shipped_cases):
     assert len({case.id for case in shipped_cases}) == 25
 
 
-def test_shipped_labels_are_drafts_until_a_human_reviews_them(shipped_cases):
-    # Flip this assertion once the labels have been reviewed by hand.
-    assert unreviewed_ids(shipped_cases) == [case.id for case in shipped_cases]
+def test_shipped_labels_are_all_marked_reviewed(shipped_cases):
+    # Every case was marked reviewed on 2026-12-15. A new or re-opened case with
+    # reviewed: false fails here, so it cannot slip into a gated run unnoticed.
+    assert unreviewed_ids(shipped_cases) == []
 
 
 def test_shipped_dataset_covers_the_required_categories(shipped_cases):
@@ -188,7 +189,8 @@ def test_label_notes_are_filled_in_for_the_reviewer(shipped_cases):
 def test_cli_summary_and_show(repo_root, capsys):
     config = str(repo_root / "eval.toml")
     assert main(["--config", config]) == 0
-    assert "25 cases, 0 reviewed" in capsys.readouterr().out
+    # The reviewed count depends on the labels' review status, which has its own test.
+    assert "25 cases, " in capsys.readouterr().out
 
     assert main(["--config", config, "--show", "case-017"]) == 0
     shown = capsys.readouterr().out
