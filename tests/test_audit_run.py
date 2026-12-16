@@ -299,6 +299,26 @@ def test_a_list_answer_that_skips_a_criterion_is_not_scored(project):
     assert records["chat-002"]["score"]["total"] == 33.33
 
 
+def test_a_saved_answer_that_cannot_be_scored_is_sent_again(project, capsys):
+    empty = to_list_form(good_output())
+    empty["criteria"] = []
+    good = {"chat-001": to_list_form(good_output()), "chat-002": to_list_form(slow_output())}
+    first = FakeAuditJudge(outputs={**good, "chat-001": empty})
+    assert main(flat_arguments(project), judge=first) == EXIT_INCOMPLETE
+    capsys.readouterr()
+
+    assert main(flat_arguments(project, "--dry-run"), judge=FakeAuditJudge()) == EXIT_OK
+    assert "to send           1 (the other 1 are cached)" in capsys.readouterr().out
+
+    second = FakeAuditJudge(outputs=good)
+    assert main(flat_arguments(project), judge=second) == EXIT_OK
+    assert len(second.requests) == 1
+
+    third = FakeAuditJudge(outputs=good)
+    assert main(flat_arguments(project), judge=third) == EXIT_OK
+    assert third.requests == []
+
+
 def test_a_misspelling_quote_in_a_list_answer_is_checked_against_the_record(project):
     invented = to_list_form(slow_output())
     invented["writing_incidents"] = [{"quote": "recieve", "kind": "misspelling"}]

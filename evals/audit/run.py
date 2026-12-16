@@ -181,6 +181,31 @@ def estimate_cost(price: ModelPrice, prefix_tokens: int, record_tokens: list[int
     return {"with_prompt_cache": cached, "without_prompt_cache": uncached}
 
 
+def read_answer(rubric: Rubric, response: JudgeResponse) -> tuple[Any, list[str]]:
+    """The judge's answer and what is wrong with it; it can be scored when nothing is."""
+    try:
+        output = json.loads(response.raw_text)
+    except json.JSONDecodeError:
+        return None, ["answer is not valid JSON"]
+    errors = validate_output(output, rubric.schema)
+    if errors:
+        return output, errors
+    normalized, errors = normalize_output(rubric, output)
+    return (output if errors else normalized), errors
+
+
+def saved_response(
+    cache: DiskCache, rubric: Rubric, model: str, request: dict[str, Any], record_id: str
+) -> JudgeResponse | None:
+    """The saved response, unless it cannot be scored: reusing that one would leave the
+    record without a score on every later run. It is checked with the current code, so an
+    answer an older version rejected is picked up without a new call."""
+    response = cache.get(model, request_hash(request), record_id)
+    if response is None or read_answer(rubric, response)[1]:
+        return None
+    return response
+
+
 def dry_run(
     rubric: Rubric,
     records: dict[str, str],
@@ -211,7 +236,7 @@ def dry_run(
             request = build_request(
                 model, rubric, reference, text, runner.max_tokens, runner.effort
             )
-            waiting += cache.get(model, request_hash(request), record_id) is None
+            waiting += saved_response(cache, rubric, model, request, record_id) is None
         lines.append(f"to send           {waiting} (the other {len(records) - waiting} are cached)")
     priced = {model: config.price_for(model)} if model else dict(config.pricing)
     for name, price in priced.items():
@@ -239,6 +264,7 @@ async def collect_responses(
     model: str,
     judge,
     cache: DiskCache,
+    rubric: Rubric,
     concurrency: int,
     read_cache: bool,
 ) -> Collected:
@@ -246,7 +272,7 @@ async def collect_responses(
     results: Collected = {}
     pending: list[str] = []
     for record_id, request in requests.items():
-        cached = cache.get(model, request_hash(request), record_id) if read_cache else None
+        cached = saved_response(cache, rubric, model, request, record_id) if read_cache else None
         if cached is not None:
             results[record_id] = (cached, True, None)
         else:
@@ -307,20 +333,12 @@ def build_record(
         "usage": usage,
         "cost_usd": price.cost(**usage) if price else None,
     }
-    try:
-        output = json.loads(response.raw_text)
-    except json.JSONDecodeError:
-        record["schema_errors"] = ["answer is not valid JSON"]
+    output, record["schema_errors"] = read_answer(rubric, response)
+    if output is None:
         record["raw_text"] = response.raw_text
-        return record
     record["output"] = output
-    record["schema_errors"] = validate_output(output, rubric.schema)
     if record["schema_errors"]:
         return record
-    output, record["schema_errors"] = normalize_output(rubric, output)
-    if record["schema_errors"]:
-        return record
-    record["output"] = output
     score = score_output(rubric, output)
     record["score"] = {
         "total": score.total,
@@ -533,7 +551,7 @@ def main(argv: list[str] | None = None, judge=None) -> int:
     started = datetime.now(UTC)
     responses = asyncio.run(
         collect_responses(
-            requests, model, judge, cache, config.runner.concurrency, not args.no_cache
+            requests, model, judge, cache, rubric, config.runner.concurrency, not args.no_cache
         )
     )
 

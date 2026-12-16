@@ -189,7 +189,7 @@ def _derived_verdict(rule: dict[str, Any], answers: dict[str, str]) -> tuple[str
 
 def normalize_output(rubric: Rubric, output: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Bring a schema-valid answer into the object form and check what a list schema
-    cannot express: every criterion exactly once, and only the verdicts it accepts.
+    cannot express: one verdict for every criterion, and only the verdicts it accepts.
 
     Returns the normalized answer and the problems found; score only when there are none.
     """
@@ -200,7 +200,11 @@ def normalize_output(rubric: Rubric, output: dict[str, Any]) -> tuple[dict[str, 
         for entry in given:
             name = entry["id"]
             if name in by_id:
-                errors.append(f"$.criteria: {name} appears more than once")
+                # A repeat that agrees changes nothing; one that differs has no right answer.
+                if entry["verdict"] != by_id[name]["verdict"]:
+                    errors.append(
+                        f"$.criteria: {name} appears more than once with different verdicts"
+                    )
                 continue
             by_id[name] = {key: value for key, value in entry.items() if key != "id"}
         errors += [f"$.criteria: {name} is missing" for name in rubric.points if name not in by_id]

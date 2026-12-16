@@ -156,15 +156,29 @@ def test_a_nested_answer_passes_through_unchanged(rubric):
     assert errors == [] and normal == good_output()
 
 
-def test_a_list_answer_must_name_every_criterion_exactly_once(flat):
+def test_a_list_answer_must_name_every_criterion(flat):
     answer = to_list_form(good_output())
     answer["criteria"] = [entry for entry in answer["criteria"] if entry["id"] != "resolution"]
-    answer["criteria"].append(dict(answer["criteria"][0]))
     _, errors = normalize_output(flat, answer)
-    assert errors == [
-        "$.criteria: greeting appears more than once",
-        "$.criteria: resolution is missing",
-    ]
+    assert errors == ["$.criteria: resolution is missing"]
+
+
+def test_a_criterion_repeated_with_another_verdict_is_an_error(flat):
+    answer = to_list_form(good_output())
+    first = answer["criteria"][0]
+    other = "not_met" if first["verdict"] == "met" else "met"
+    answer["criteria"].append({**first, "verdict": other})
+    _, errors = normalize_output(flat, answer)
+    assert errors == ["$.criteria: greeting appears more than once with different verdicts"]
+
+
+def test_a_criterion_repeated_with_the_same_verdict_keeps_the_first_entry(flat):
+    answer = to_list_form(good_output())
+    expected, _ = normalize_output(flat, to_list_form(good_output()))
+    answer["criteria"].append({**answer["criteria"][0], "rationale": "Said again."})
+    normalized, errors = normalize_output(flat, answer)
+    assert errors == []
+    assert normalized["criteria"] == expected["criteria"]
 
 
 def test_a_verdict_the_criterion_does_not_allow_is_an_error(flat):
