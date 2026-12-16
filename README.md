@@ -8,11 +8,14 @@ QA rubric. It answers two questions:
 2. **Did a prompt change make it better or worse?** Which scores flipped between two prompt
    versions, and how did the metrics move?
 
-All data is synthetic. The company ("Brellowick"), the people and the policies are invented.
+All data in this repository is synthetic. The company ("Brellowick"), the people and the policies are invented.
 
-> **Status: the labels are unreviewed drafts and the eval has not been run against a model
-> yet.** Every case in `data/cases.jsonl` has `reviewed: false`, and the results table below
-> is empty. See [Before the first real run](#before-the-first-real-run).
+> **Status: working.** The synthetic eval runs end to end on a local machine, and the first
+> results are [below](#results-v1-vs-v2). The tools for auditing real chats with a private
+> rubric (redact, audit, label, compare) work too. The manual GitHub job has not been run
+> yet. What is not settled is how far to trust the numbers: see
+> [Label status](#label-status-and-thresholds) and [Limitations](#limitations). Use the
+> judge as a first pass that a person checks, not as a replacement for a reviewer.
 
 ## What is measured, and why
 
@@ -174,37 +177,40 @@ would get wrong.
 
 ## Results: v1 vs v2
 
-**Not yet run.** No API calls have been made with this harness, so there are no numbers to
-report. After reviewing the labels, run both prompts and paste the output of
-`python -m evals.compare v1 v2` here.
+One run each on 2026-12-15, all 25 cases, default effort, dataset `0ec56d08faf0`:
 
-| Metric | v1 | v2 | Delta |
+| Metric | v1, `claude-opus-5-5` | v2, `claude-opus-5-5` | v2, `claude-haiku-5-5` |
 |---|---|---|---|
-| Weighted kappa, overall | not yet run | not yet run | |
-| Exact match, overall | not yet run | not yet run | |
-| Exact match, `identity_verification` | not yet run | not yet run | |
-| Exact match, `probing_questions` | not yet run | not yet run | |
-| Exact match, `policy_accuracy` | not yet run | not yet run | |
-| Exact match, `resolution_next_steps` | not yet run | not yet run | |
-| Valid schema | not yet run | not yet run | |
-| Evidence pass rate | not yet run | not yet run | |
-| Cost of full run (USD) | not yet run | not yet run | |
+| Weighted kappa, overall | 0.987 | 0.987 | 0.870 |
+| Exact match, overall | 98% | 98% | 86% |
+| Exact match, `identity_verification` | 100% | 100% | 96% |
+| Exact match, `probing_questions` | 100% | 100% | 88% |
+| Exact match, `policy_accuracy` | 100% | 100% | 68% |
+| Exact match, `resolution_next_steps` | 92% | 92% | 92% |
+| Valid schema | 100% | 100% | 100% |
+| Evidence pass rate | 100% | 100% | 100% |
+| Cost of full run (USD) | 0.57 | 0.60 | 0.02 |
 
-Model: not yet run. Dataset hash: not yet run. Date: not yet run.
+How to read this:
 
-## Before the first real run
+- **The prompts tie on Opus.** v2's stricter evidence rules had nothing to fix, because v1
+  already quoted every transcript word for word. This dataset cannot tell the two apart.
+- **The model matters more than the prompt here.** On Haiku the same prompt marks correct
+  agent answers down on `policy_accuracy`: 8 of 12 passes were scored lower than the label.
+- **98% is not evidence of a 98% accurate judge.** An LLM drafted the labels and no score
+  was changed in review, so part of the agreement may be one model agreeing with another.
 
-1. **Review every label.** The expected scores in `data/cases.jsonl` were drafted by an LLM
-   and no human has checked them. For each case, read the transcript against the rubric in
-   `prompts/v1.md`, correct `expected` where you disagree, and set `"reviewed": true`. The
-   `label_notes` field flags the arguable calls (cases 006, 011, 019 and 020 in
-   particular). The runner refuses to run until every case is reviewed, unless you pass
-   `--allow-unreviewed`.
-2. **Update the draft-label test.** `tests/test_dataset.py` contains
-   `test_shipped_labels_are_drafts_until_a_human_reviews_them`, which asserts that all 25
-   cases are unreviewed. It will fail once you start reviewing; replace or delete it then.
-3. **Set the thresholds.** `min_weighted_kappa = 0.60` and `min_evidence_pass_rate = 0.95`
-   are placeholders chosen before any run. Set them from a baseline.
+## Label status and thresholds
+
+- **Labels.** All 25 cases are marked `"reviewed": true`, and the review changed none of the
+  drafted scores. The `label_notes` field flags the arguable calls (cases 006, 011, 019 and
+  020 in particular); a second person checking those first would add the most. The runner
+  refuses to run if any case is `"reviewed": false`, unless you pass `--allow-unreviewed`,
+  and `test_shipped_labels_are_all_marked_reviewed` fails if one is added.
+- **Thresholds.** `min_weighted_kappa = 0.60` and `min_evidence_pass_rate = 0.95` were
+  chosen before any run and are still placeholders. The results above are far over the
+  kappa minimum, so it would only catch a large regression. Repeat the baseline with
+  `--reps` before raising it.
 
 ## Dataset
 
@@ -218,7 +224,7 @@ Model: not yet run. Dataset hash: not yet run. Date: not yet run.
 | `expected` | Human score per criterion |
 | `tags` | Category, topic, language |
 | `reviewed` | `false` until a human has checked the labels |
-| `label_notes` | Why the draft label is what it is, and where it is arguable |
+| `label_notes` | Why the label is what it is, and where it is arguable |
 
 Coverage: clean passes, clear fails, partial credit, agents inventing policy, one prompt
 injection aimed at the judge, very short chats, and 5 cases in Spanish.
@@ -252,6 +258,11 @@ where that person takes part; a name typed in lowercase that resembles a common 
 survive; street addresses are caught only in common US formats; job titles, locations
 and third-party vendor names are kept unless listed in the private config; and rare
 ordinary words are sometimes removed.
+
+To keep a word that was removed by mistake, add it to `allow_words` under `[options]` in the
+private config, spelled exactly as it appears in `redaction_review.txt`. **Look at each word
+in its sentence first**: a first name can look like an ordinary word, and an allowed word is
+kept in every chat.
 
 ### Reference documents
 
@@ -294,9 +305,9 @@ files with one base name:
 `criteria` may also be a list whose entries carry the criterion's `id`. Use that form for
 a rubric with more than a handful of criteria: one nested object per criterion compiles to
 a grammar the API can reject as too large (`400 The compiled grammar is too large`), while
-a list has a single entry shape. Code then checks what the schema no longer can: every
-criterion exactly once, and (`"verdicts"` in the scoring file) only the verdicts that
-criterion accepts. Findings that belong to one criterion, such as a list of misspellings,
+a list has a single entry shape. Code then checks what the schema no longer can: one
+verdict for every criterion (a repeated entry is accepted only if its verdict is the same),
+and (`"verdicts"` in the scoring file) only the verdicts that criterion accepts. Findings that belong to one criterion, such as a list of misspellings,
 can sit at the top level of the answer and be tied to it with `"attach"`.
 
 A verdict listed under `"excluded_verdicts"` leaves its criterion out, and the total is
@@ -349,7 +360,8 @@ shows how many tokens were read from the prompt cache: zero across a run of seve
 records means the prefix is not being cached and the run costs several times more.
 
 Results, the report and the response cache are written to `private/results/` (beside the
-records folder), not to `results/`. Exit codes: `0` done, `2` bad input, `3` at least one
+records folder), not to `results/`. A saved answer that cannot be scored is sent again on the
+next run instead of being reused. Exit codes: `0` done, `2` bad input, `3` at least one
 record failed or returned an answer that does not fit the schema.
 
 #### Labels per criterion
@@ -384,6 +396,15 @@ the judge's. Passing two runs of different prompt versions shows which one is cl
 the reviewer. Counts are reported as they are, without kappa: a sheet has tens of rows.
 Rows that are not completely filled are left out and listed.
 
+#### How far to trust the result
+
+Totals can look stable while single verdicts move. Before acting on a difference between two
+prompts, run the same prompt twice with `--no-cache` on some records and see how many
+verdicts change by themselves. Judge a prompt on records that were not used to write it: one
+tuned and tested on the same records shows how well it fits them, not how good it is. When
+the reference documents do not cover a question, the judge should answer `not_evaluable` and
+a person should decide.
+
 ## Continuous integration
 
 - `.github/workflows/ci.yml`: ruff lint, ruff format check and the unit tests on every pull
@@ -391,7 +412,8 @@ Rows that are not completely filled are left out and listed.
 - `.github/workflows/eval.yml`: the full eval, started by hand (`workflow_dispatch`) with a
   prompt version and a model id. It reads the key from the repository secret
   `ANTHROPIC_API_KEY`, writes the report to the job summary and uploads `results/` as an
-  artifact. The job fails when the run exits non-zero.
+  artifact. The job fails when the run exits non-zero. It has not been run yet: add the
+  secret first.
 
 ## Limitations
 
@@ -404,10 +426,10 @@ Rows that are not completely filled are left out and listed.
   not correctness. There is no inter-annotator agreement to show how much two humans would
   disagree on the same rubric, so there is no ceiling to compare the judge's kappa against.
   The partial-credit boundary is where reasonable reviewers differ most.
-- **Labels drafted by an LLM.** Until reviewed, the labels share whatever blind spots the
-  drafting model has, and a judge from the same model family may agree with them for the
-  wrong reasons. Even after review, correcting a draft anchors the reviewer more than
-  labeling from scratch would.
+- **Labels drafted by an LLM.** The labels may share the drafting model's blind spots, and a
+  judge from the same model family may agree with them for the wrong reasons. They are
+  marked reviewed, but the review changed no score, and correcting a draft anchors the
+  reviewer more than labeling from scratch would.
 - **Synthetic data.** The transcripts were written to exercise the rubric, so they are
   cleaner, shorter and more clear-cut than real chats: no typos, no long tangents, no
   multi-issue conversations, no transfers. Results here are a regression signal, not an
@@ -431,7 +453,7 @@ judge/
 prompts/
   v1.md  v2.md     judge system prompts
 data/
-  cases.jsonl      25 synthetic cases with draft labels
+  cases.jsonl      25 synthetic cases with labels
 evals/
   config.py        eval.toml loading, EVAL_MODEL
   dataset.py       case loading and the review gate
@@ -448,6 +470,8 @@ evals/
     record.py        header fields, turns and response gaps of one record
     checks.py        verbatim quotes, facts code can read off the record
     run.py           the command (python -m evals.audit), dry run
+    labels.py        reviewer sheets: write, check, compare
+    agreement.py     verdict agreement between a sheet and one or more runs
     report.py        Markdown report with the reviewer comparison
 tools/
   redact.py        local redaction of real chats and reference documents
